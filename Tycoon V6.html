@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Tycoon — Fazbear (Secure .mysave Import/Export)</title>
+<style>
+  :root{
+    --bg:#041226; --panel:#0f1f2d; --muted:#9fb0c8; --accent:#58a6ff; --accent-2:#7c5cff;
+    --success:#22c55e; --danger:#ef4444; --glass: rgba(255,255,255,0.03);
+    --radius:12px; --pad:14px; --shadow: 0 12px 40px rgba(2,6,23,0.6);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial;}
+  body{
+    background: linear-gradient(180deg,#021226 0%, #041226 100%);
+    color:#e8f3ff; display:flex;justify-content:center;padding:22px;
+  }
+  .app { width:1200px; max-width:100%; display:grid; grid-template-columns:320px 1fr 320px; gap:16px; align-items:start; }
+  header { grid-column:1/-1; display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+  .title{ font-size:22px; font-weight:800 } .sub{ color:var(--muted); font-size:13px }
+  .panel{ background: linear-gradient(180deg,var(--panel), rgba(255,255,255,0.01)); border-radius:var(--radius); padding:var(--pad); box-shadow:var(--shadow); }
+  .money { text-align:center; padding:12px; border-radius:10px; background:linear-gradient(90deg, rgba(255,255,255,0.02), transparent) }
+  .money-amt{ font-size:34px; font-weight:900; color:var(--accent); margin:6px 0; }
+  .big-btn{ width:100%; padding:12px; border-radius:10px; border:none; background:linear-gradient(90deg,var(--accent),#2563eb); color:white; font-weight:800; font-size:16px; cursor:pointer; box-shadow:0 8px 22px rgba(37,99,235,0.14); }
+  .big-btn:active{ transform:translateY(2px); }
+  .small{ color:var(--muted); font-size:13px }
+  .row{ display:flex; gap:8px; margin-top:10px; }
+  .business-list{ display:flex; flex-direction:column; gap:12px; margin-top:8px; }
+  .biz{ display:flex; justify-content:space-between; align-items:center; padding:10px; border-radius:10px; background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.02)); }
+  .chip{ background:var(--glass); padding:6px 8px; border-radius:8px; font-size:13px; color:var(--muted) }
+  .canvas-wrap{ margin-top:14px; padding:10px; border-radius:10px; background:linear-gradient(90deg, rgba(255,255,255,0.01), rgba(255,255,255,0.01)); }
+  .ach-list{ display:flex; flex-direction:column; gap:8px; margin-top:8px; max-height:240px; overflow:auto; padding-right:6px; }
+  .ach{ padding:8px; border-radius:8px; background:linear-gradient(180deg, rgba(255,255,255,0.01), transparent); display:flex; justify-content:space-between; align-items:center; }
+  .badge{ width:36px; height:36px; border-radius:8px; display:inline-flex; align-items:center; justify-content:center; margin-right:8px; font-size:18px; }
+  .badge.locked{ background:rgba(255,255,255,0.03); color:var(--muted) }
+  .badge.unlocked{ background:linear-gradient(90deg,var(--accent),var(--accent-2)); color:#011026 }
+  .ach-history{ margin-top:10px; max-height:120px; overflow:auto; padding:8px; border-radius:8px; background:rgba(255,255,255,0.01) }
+  .bar{ height:10px; background:rgba(255,255,255,0.04); border-radius:8px; overflow:hidden }
+  .bar-inner{ height:100%; background:linear-gradient(90deg,var(--accent),var(--accent-2)); width:0%; transition:width 600ms ease; }
+  .floating{ position:fixed; left:0; top:0; pointer-events:none; z-index:9999; }
+  .toast{ position:fixed; right:20px; padding:8px 12px; border-radius:8px; font-weight:700; color:#071026; z-index:99999; box-shadow:0 8px 30px rgba(0,0,0,0.4); }
+  .overlay { position:fixed; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0); display:flex; align-items:center; justify-content:center; pointer-events:none; z-index:100000; transition:background 800ms ease; }
+  .newspaper { width:80%; max-width:780px; max-height:80%; background:#fff; color:#111; padding:28px; border-radius:8px; box-shadow:0 30px 80px rgba(0,0,0,0.7); transform:translateY(20px) scale(0.98); opacity:0; transition:opacity 900ms ease, transform 900ms ease; font-family: Georgia, "Times New Roman", serif; }
+  .overlay.show { pointer-events:auto; background: rgba(0,0,0,0.92); }
+  .overlay.show .newspaper { transform:translateY(0) scale(1); opacity:1; }
+  .pulse{ animation:pulse .28s ease; } @keyframes pulse{ 0%{transform:scale(1)} 50%{transform:scale(1.03)} 100%{transform:scale(1)} }
+  .levelup{ animation:levelup 700ms ease; } @keyframes levelup{ 0%{transform:translateY(0)} 30%{transform:translateY(-6px) scale(1.02)} 100%{transform:translateY(0)} }
+  .footer{ grid-column:1/-1; text-align:center; margin-top:10px; color:var(--muted); font-size:13px }
+  @media (max-width:1000px){ .app{ grid-template-columns: 1fr; padding-bottom:40px } .newspaper{ width:94%; } }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header>
+    <div>
+      <div class="title">Tycoon — Fazbear (Secure .mysave)</div>
+      <div class="sub">No autosave → manual Export / Import (.mysave). Starts clean at $0.</div>
+    </div>
+    <div style="text-align:right">
+      <div class="muted">Import: choose a .mysave file · Export: download .mysave</div>
+      <div class="muted">Space = click</div>
+    </div>
+  </header>
+
+  <!-- LEFT -->
+  <div class="panel">
+    <div class="money" aria-live="polite">
+      <div class="small">Balance</div>
+      <div class="money-amt" id="money">$0</div>
+      <div class="small">Total Earned: <span id="totalEarned">$0</span></div>
+    </div>
+
+    <button id="workBtn" class="big-btn" aria-label="Work">WORK<br><span style="font-size:12px;color:rgba(255,255,255,0.95)">+ <span id="clickValue">1</span> / click</span></button>
+
+    <div class="row" style="margin-top:10px">
+      <button id="buyClickMult" class="big-btn" style="background:transparent;border:1px solid rgba(255,255,255,0.04);color:var(--muted)">Buy Click Mult<br><small>$<span id="clickMultPrice">120</span></small></button>
+      <button id="buyAuto" class="big-btn" style="width:160px;background:linear-gradient(90deg,#10b981,#059669)">Buy Auto<br><small>$<span id="autoPrice">60</span></small></button>
+    </div>
+
+    <div style="margin-top:12px" class="small">Autos: <span id="autos">0</span> · Income/sec: <strong id="incomePerSec">0</strong></div>
+
+    <hr style="margin:12px 0;border-color:rgba(255,255,255,0.03)">
+
+    <div style="display:flex;gap:8px">
+      <button id="btnExport" class="big-btn" style="background:transparent;color:var(--muted);border:1px solid rgba(255,255,255,0.04)">Export (.mysave)</button>
+      <button id="btnImport" class="big-btn" style="background:transparent;color:var(--muted);border:1px solid rgba(255,255,255,0.04)">Import (.mysave)</button>
+    </div>
+
+    <div style="margin-top:10px">
+      <input id="fileInput" type="file" accept=".mysave" style="display:none">
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button id="btnDeleteAll" class="big-btn" style="background:linear-gradient(90deg,#ff7a7a,#ff4d6d)">Reset to Fresh (clear memory)</button>
+        <button id="btnPrestige" class="big-btn" style="background:linear-gradient(90deg,#ffb86b,#ff7a7a)">Prestige</button>
+      </div>
+    </div>
+
+    <div style="margin-top:12px" class="muted">Note: No auto-save. Use Export to keep progress. Imports are validated and rejected if tampered.</div>
+  </div>
+
+  <!-- CENTER -->
+  <div class="panel">
+    <h3 style="margin:0 0 8px 0">Businesses</h3>
+    <div class="business-list" id="businessList"></div>
+
+    <div class="canvas-wrap">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div class="small">Income/sec (last 60s)</div>
+        <div class="muted">Current: <strong id="incomeNow">0</strong>/s</div>
+      </div>
+      <canvas id="incomeGraph" width="900" height="140" style="width:100%;height:140px;border-radius:8px;margin-top:8px;background:linear-gradient(90deg, rgba(255,255,255,0.01), rgba(255,255,255,0.01));"></canvas>
+    </div>
+
+    <div style="margin-top:12px">
+      <div class="small">Progress to next prestige</div>
+      <div class="bar" style="margin-top:6px"><div class="bar-inner" id="globalBarInner"></div></div>
+    </div>
+  </div>
+
+  <!-- RIGHT -->
+  <div class="panel">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div class="small">Achievements</div>
+      <div class="muted">Badges & rewards</div>
+    </div>
+
+    <div class="ach-list" id="achList"></div>
+
+    <div style="margin-top:10px">
+      <div class="small">Achievements History</div>
+      <div class="ach-history" id="achHistory"></div>
+    </div>
+
+    <div style="margin-top:12px">
+      <div class="small">Prestige Info</div>
+      <div style="margin-top:8px;padding:10px;border-radius:8px;background:rgba(255,255,255,0.01)">
+        <div class="muted">Total Prestige Points: <strong id="prestigePoints">0</strong></div>
+        <div class="muted" style="margin-top:6px">Last Prestige Gain: <strong id="lastPrestigeGain">+0</strong></div>
+        <div class="muted" style="margin-top:6px">Next Prestige At: <strong id="nextPrestigeAt">$0</strong></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">Made with ❤️ — Secure import/export (.mysave). Starts clean every load unless you Import.</div>
+</div>
+
+<!-- Overlay for final ending / newspaper -->
+<div class="overlay" id="overlay">
+  <div class="newspaper" id="newspaper" role="dialog" aria-modal="true" style="display:block;">
+    <h1>Major Company Under Investigation</h1>
+    <p id="newspaperText">Loading...</p>
+  </div>
+</div>
+
+<div class="floating" id="floating"></div>
+
+<script>
+/* =========================
+   Final: Secure no-autoload tycoon
+   - No localStorage auto-load
+   - Import/Export via .mysave using JSON + SHA-256 checksum
+   - Passive income frozen until first purchase
+   - Triple-check clickLock
+   - Fazbear final ending on buying b20
+   ========================= */
+
+/* ---- Config ---- */
+const FILE_HEADER = "MYSAVE_V1";
+const SAVE_EXT = ".mysave";
+const TICK_MS = 200;
+const GRAPH_POINTS = 60;
+
+/* ---- Business template (20, final = Fazbear) ---- */
+const BUSINESS_TEMPLATE = [
+  { id:'b01', name:'Lemon Stand', baseCost:10, baseIncome:1, costScale:1.12, unlockAt:0 },
+  { id:'b02', name:'News Stand', baseCost:60, baseIncome:6, costScale:1.13, unlockAt:30 },
+  { id:'b03', name:'Coffee Cart', baseCost:240, baseIncome:20, costScale:1.14, unlockAt:200 },
+  { id:'b04', name:'Bakery', baseCost:1200, baseIncome:120, costScale:1.15, unlockAt:1000 },
+  { id:'b05', name:'Pizza Place', baseCost:6800, baseIncome:700, costScale:1.16, unlockAt:7000 },
+  { id:'b06', name:'Bookstore', baseCost:45000, baseIncome:4200, costScale:1.17, unlockAt:40000 },
+  { id:'b07', name:'Cinema', baseCost:320000, baseIncome:24000, costScale:1.18, unlockAt:300000 },
+  { id:'b08', name:'Arcade', baseCost:2400000, baseIncome:180000, costScale:1.19, unlockAt:2000000 },
+  { id:'b09', name:'Theme Park', baseCost:18000000, baseIncome:1200000, costScale:1.20, unlockAt:14000000 },
+  { id:'b10', name:'Radio Network', baseCost:120000000, baseIncome:8500000, costScale:1.21, unlockAt:100000000 },
+  { id:'b11', name:'TV Studio', baseCost:850000000, baseIncome:60000000, costScale:1.22, unlockAt:700000000 },
+  { id:'b12', name:'Mall Chain', baseCost:6000000000, baseIncome:420000000, costScale:1.23, unlockAt:4000000000 },
+  { id:'b13', name:'Automotive Plant', baseCost:42000000000, baseIncome:3000000000, costScale:1.24, unlockAt:30000000000 },
+  { id:'b14', name:'Aerospace Lab', baseCost:300000000000, baseIncome:21000000000, costScale:1.25, unlockAt:200000000000 },
+  { id:'b15', name:'Pharma Group', baseCost:2000000000000, baseIncome:150000000000, costScale:1.26, unlockAt:1200000000000 },
+  { id:'b16', name:'Energy Consortium', baseCost:14000000000000, baseIncome:1000000000000, costScale:1.27, unlockAt:8000000000000 },
+  { id:'b17', name:'Satellite Network', baseCost:100000000000000, baseIncome:7500000000000, costScale:1.28, unlockAt:60000000000000 },
+  { id:'b18', name:'NanoTech Labs', baseCost:700000000000000, baseIncome:52000000000000, costScale:1.29, unlockAt:400000000000000 },
+  { id:'b19', name:'Quantum Holdings', baseCost:5000000000000000, baseIncome:380000000000000, costScale:1.30, unlockAt:3000000000000000 },
+  { id:'b20', name:'Fazbear Entertainment', baseCost:40000000000000000, baseIncome:3200000000000000, costScale:1.32, unlockAt:25000000000000000 }
+];
+
+/* ---- Default game (no autoload - starts clean at 0) ---- */
+const DEFAULT_GAME = {
+  money: 0,
+  totalEarned: 0,
+  baseClickValue: 1,
+  clickMultiplier: 1,
+  autos: 0,
+  businesses: BUSINESS_TEMPLATE.map(b => ({ ...b, level: 0 })),
+  upgrades: { clickLevel: 0, globalLevel: 0 },
+  prestigePoints: 0,
+  lastPrestigeGain: 0,
+  achievementsUnlocked: {},
+  achievementsHistory: [],
+  created: Date.now(),
+  finalEndingSeen: false
+};
+
+/* ---- runtime state ---- */
+let game = JSON.parse(JSON.stringify(DEFAULT_GAME));
+let lastTick = Date.now();
+let incomeHistory = new Array(GRAPH_POINTS).fill(0);
+let clickLock = false;
+let startupLocked = true; // block ticks briefly
+
+/* ---- Achievements ---- */
+const ACHIEVEMENTS = [
+  { id:'a1', title:'First Click', desc:'Make your first click', check: g => g.totalEarned >= 1, reward: { money:5 }, badge:'⭐' },
+  { id:'a2', title:'Starter', desc:'Buy your first business', check: g => g.businesses.some(b=>b.level>=1), reward: { money:25 }, badge:'🏅' },
+  { id:'a3', title:'Collector', desc:'Earn $1K total', check: g => g.totalEarned >= 1_000, reward: { money:200 }, badge:'🏆' },
+  { id:'a4', title:'Producer', desc:'Own 10 total levels', check: g => g.businesses.reduce((s,b)=>s+b.level,0) >= 10, reward: { clickMult:1 }, badge:'⚙️' },
+  { id:'a5', title:'Corporate', desc:'Buy Fazbear Entertainment', check: g => g.businesses.find(b=>b.id==='b20' && b.level>0), reward: { money:100000 }, badge:'📰' }
+];
+
+/* ===== utilities ===== */
+function now(){ return Date.now(); }
+function shortFormat(n){
+  if(!isFinite(n)) return "∞";
+  const abs = Math.abs(n);
+  if(abs < 1000) return Math.round(n).toString();
+  const units = ["K","M","B","T","Qa","Qi","Sx","Sp"];
+  let mag = Math.floor(Math.log10(abs)/3);
+  mag = Math.min(mag, units.length-1);
+  const val = n / Math.pow(1000, mag);
+  return (val % 1 === 0 ? val.toFixed(0) : val.toFixed(2)) + units[mag];
+}
+function toCurrency(n){ return '$' + shortFormat(n); }
+
+/* ---- sanitize imported game (forces safe defaults) ---- */
+function sanitizeLoaded(obj){
+  if(!obj || typeof obj !== 'object') return JSON.parse(JSON.stringify(DEFAULT_GAME));
+  const g = Object.assign(JSON.parse(JSON.stringify(DEFAULT_GAME)), obj);
+  const nums = ['money','totalEarned','baseClickValue','clickMultiplier','autos','prestigePoints','lastPrestigeGain','created'];
+  for(const k of nums){ if(typeof g[k] !== 'number' || !isFinite(g[k]) || g[k] < 0) g[k] = DEFAULT_GAME[k] || 0; }
+  if(typeof g.autos !== 'number' || !isFinite(g.autos) || g.autos < 0) g.autos = 0;
+  if(!g.upgrades || typeof g.upgrades !== 'object') g.upgrades = JSON.parse(JSON.stringify(DEFAULT_GAME.upgrades));
+  if(!Array.isArray(g.businesses)) g.businesses = JSON.parse(JSON.stringify(DEFAULT_GAME.businesses));
+  g.businesses = g.businesses.slice(0, BUSINESS_TEMPLATE.length);
+  for(let i=0;i<g.businesses.length;i++){
+    const def = BUSINESS_TEMPLATE[i];
+    const b = Object.assign({}, def, g.businesses[i]||{});
+    if(typeof b.level !== 'number' || !isFinite(b.level) || b.level < 0) b.level = 0;
+    if(typeof b.baseCost !== 'number' || !isFinite(b.baseCost) || b.baseCost <= 0) b.baseCost = def.baseCost;
+    if(typeof b.baseIncome !== 'number') b.baseIncome = def.baseIncome || Math.floor(def.baseCost/10);
+    if(typeof b.costScale !== 'number' || !isFinite(b.costScale) || b.costScale <= 1) b.costScale = def.costScale || 1.12;
+    if(typeof b.unlockAt !== 'number' || !isFinite(b.unlockAt) || b.unlockAt < 0) b.unlockAt = def.unlockAt || 0;
+    g.businesses[i] = b;
+  }
+  if(!g.achievementsUnlocked || typeof g.achievementsUnlocked !== 'object') g.achievementsUnlocked = {};
+  if(!Array.isArray(g.achievementsHistory)) g.achievementsHistory = [];
+  if(typeof g.finalEndingSeen !== 'boolean') g.finalEndingSeen = false;
+  return g;
+}
+
+/* ---- core mechanics ---- */
+function hasAnyBusinessOwned(){ return game.businesses.some(b => (b.level||0) > 0); }
+
+function incomePerSecond(){
+  if(!hasAnyBusinessOwned()) return 0;
+  let income = 0;
+  for(const b of game.businesses) income += (b.baseIncome || Math.floor(b.baseCost/10)) * (b.level || 0);
+  income += (game.autos || 0) * game.baseClickValue;
+  const prestigeBonus = 1 + (game.prestigePoints || 0) * 0.05;
+  const globalMult = 1 + (game.upgrades.globalLevel || 0) * 0.12;
+  return income * prestigeBonus * globalMult;
+}
+function moneyPerClick(){ return (game.baseClickValue * (game.clickMultiplier || 1)) * (1 + (game.prestigePoints || 0) * 0.05); }
+function businessCost(b){ return Math.floor(b.baseCost * Math.pow(b.costScale || 1.12, b.level || 0)); }
+
+function calculatePrestigeGain(){
+  const metric = (game.totalEarned || 0) + (game.money || 0);
+  const base = Math.floor(Math.sqrt(metric / 15000));
+  return Math.max(0, base - (game.prestigePoints || 0));
+}
+
+/* ---- import/export (.mysave) ----
+   Format:
+     First line: MYSAVE_V1
+     Then JSON text (single block)
+     Final line: --HASH--<hex>
+   Hash is SHA-256 of the JSON text (utf-8), hex encoded.
+   On import we validate header and recompute hash.
+*/
+async function sha256Hex(str){
+  const enc = new TextEncoder().encode(str);
+  const hash = await crypto.subtle.digest('SHA-256', enc);
+  const hex = Array.from(new Uint8Array(hash)).map(b=>b.toString(16).padStart(2,'0')).join('');
+  return hex;
+}
+function buildSaveFileContent(obj){
+  const json = JSON.stringify(obj);
+  return sha256Hex(json).then(hash => `${FILE_HEADER}\n${json}\n--HASH--${hash}`);
+}
+function downloadSaveFile(obj){
+  buildSaveFileContent(obj).then(content => {
+    const blob = new Blob([content], {type:'application/octet-stream'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    const ts = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+    a.download = `tycoon-${ts}${SAVE_EXT}`;
+    document.body.appendChild(a); a.click(); a.remove();
+    showToast('Exported save',' #58a6ff');
+  }).catch(e => { console.error(e); showToast('Export failed','#ef4444'); });
+}
+function parseSaveFileContent(text){
+  // Validate header
+  if(!text.startsWith(FILE_HEADER + '\n')) throw new Error('Bad header');
+  const hashIdx = text.lastIndexOf('\n--HASH--');
+  if(hashIdx === -1) throw new Error('Missing hash');
+  const jsonText = text.slice(FILE_HEADER.length + 1, hashIdx);
+  const provided = text.slice(hashIdx + '\n--HASH--'.length).trim();
+  return sha256Hex(jsonText).then(calc => {
+    if(calc !== provided) throw new Error('Invalid checksum');
+    try{ const parsed = JSON.parse(jsonText); return parsed; } catch(e){ throw new Error('Bad JSON'); }
+  });
+}
+
+/* ---- save/export/import UI handlers ---- */
+document.getElementById('btnExport').addEventListener('click', ()=> {
+  // export current game (sanitized)
+  const copy = sanitizeLoaded(game);
+  downloadSaveFile(copy);
+});
+const fileInput = document.getElementById('fileInput');
+document.getElementById('btnImport').addEventListener('click', ()=> fileInput.click());
+fileInput.addEventListener('change', (ev)=>{
+  const f = ev.target.files && ev.target.files[0];
+  if(!f) return;
+  if(!f.name.endsWith(SAVE_EXT)){
+    showToast('Select a .mysave file','#ef4444'); fileInput.value=''; return;
+  }
+  const fr = new FileReader();
+  fr.onload = function(){ const txt = String(fr.result || ''); parseSaveFileContent(txt).then(parsed => {
+      game = sanitizeLoaded(parsed);
+      lastTick = now();
+      incomeHistory = new Array(GRAPH_POINTS).fill(0);
+      renderAll();
+      showToast('Import successful','#58a6ff');
+      fileInput.value='';
+    }).catch(err => {
+      console.warn(err);
+      showToast('Invalid or tampered save (import rejected)',' #ef4444');
+      fileInput.value='';
+    });
+  };
+  fr.onerror = ()=> { showToast('File read error','#ef4444'); fileInput.value=''; };
+  fr.readAsText(f);
+});
+
+/* ---- reset button (clear in-memory state) ---- */
+document.getElementById('btnDeleteAll').addEventListener('click', ()=>{
+  if(!confirm('Reset to a fresh new game in memory? This does not delete exported files.')) return;
+  game = JSON.parse(JSON.stringify(DEFAULT_GAME));
+  incomeHistory = new Array(GRAPH_POINTS).fill(0);
+  lastTick = now();
+  renderAll();
+  showToast('Reset to fresh game (in-memory)',' #ff7a7a');
+});
+
+/* ---- achievements ---- */
+function recomputeAchievements(){ if(!game.achievementsUnlocked) game.achievementsUnlocked = {}; for(const a of ACHIEVEMENTS) if(a.check(game)) game.achievementsUnlocked[a.id] = true; }
+function checkAchievements(){ if(!game.achievementsUnlocked) game.achievementsUnlocked = {}; if(!Array.isArray(game.achievementsHistory)) game.achievementsHistory = []; for(const a of ACHIEVEMENTS){ if(!game.achievementsUnlocked[a.id] && a.check(game)){ game.achievementsUnlocked[a.id] = true; const entry = { id: a.id, title: a.title, ts: now() }; game.achievementsHistory.unshift(entry); grantAchievementReward(a); showToast(`Achievement: ${a.title}`,'#60a5fa'); } } }
+function grantAchievementReward(a){ const r = a.reward || {}; if(r.money){ game.money += r.money; game.totalEarned += r.money; } if(r.clickMult){ game.clickMultiplier = (game.clickMultiplier||1) + r.clickMult; } }
+
+/* ---- buy / upgrades / prestige ---- */
+function buyBusiness(id){
+  const b = game.businesses.find(x=>x.id===id); if(!b) return;
+  if((game.totalEarned||0) < b.unlockAt){ showToast('Business locked','#ef4444'); return; }
+  const cost = businessCost(b);
+  if((game.money||0) < cost){ showToast('Not enough money','#ef4444'); return; }
+  game.money -= cost; b.level = (b.level||0) + 1; animateLevelUp(b.id); checkAchievements(); renderAll();
+  if(b.id === 'b20' && b.level > 0 && !game.finalEndingSeen) setTimeout(()=> promptFinalEnding(), 250);
+}
+function buyMultiple(id,count){ const b = game.businesses.find(x=>x.id===id); if(!b) return; let bought=0; while(bought<count){ const cost = businessCost(b); if((game.money||0) < cost) break; game.money -= cost; b.level = (b.level||0) + 1; bought++; } if(bought===0) showToast('Not enough money','#ef4444'); else { animateLevelUp(b.id); checkAchievements(); renderAll(); } }
+function buyClickMultiplier(){ const price = Math.floor(120 * Math.pow(1.9, game.upgrades.clickLevel || 0)); if((game.money||0) < price){ showToast('Not enough money','#ef4444'); return; } game.money -= price; game.upgrades.clickLevel = (game.upgrades.clickLevel||0) + 1; game.clickMultiplier = 1 + game.upgrades.clickLevel * 1; showToast('Click power increased','#60a5fa'); renderAll(); }
+function buyAuto(){ const price = 60 + (game.autos||0) * 30; if((game.money||0) < price){ showToast('Not enough money','#ef4444'); return; } game.money -= price; game.autos = (game.autos||0) + 1; showToast('Auto purchased','#60a5fa'); renderAll(); }
+function doPrestige(){ const gain = calculatePrestigeGain(); if(gain <= 0){ if(!confirm('You will not gain any prestige. Reset anyway?')) return; } if(!confirm(`Prestige for +${gain} points? This will reset most progress.`)) return; game.lastPrestigeGain = gain; game.prestigePoints = (game.prestigePoints||0) + gain; const keep = { prestigePoints: game.prestigePoints, created: game.created, lastPrestigeGain: gain }; game = JSON.parse(JSON.stringify(DEFAULT_GAME)); game.prestigePoints = keep.prestigePoints; game.lastPrestigeGain = keep.lastPrestigeGain; game.achievementsUnlocked = game.achievementsUnlocked || {}; game.achievementsHistory = game.achievementsHistory || []; incomeHistory = new Array(GRAPH_POINTS).fill(0); lastTick = now(); renderAll(); showToast(`Prestiged +${gain}`,'#ffb86b'); }
+
+/* ---- rendering ---- */
+const businessListEl = document.getElementById('businessList');
+const achListEl = document.getElementById('achList');
+const achHistoryEl = document.getElementById('achHistory');
+const canvas = document.getElementById('incomeGraph');
+const ctx = canvas.getContext('2d');
+
+function createBusinessElement(b){
+  const el = document.createElement('div'); el.className='biz'; el.dataset.id=b.id;
+  const unlocked = (game.totalEarned||0) >= b.unlockAt;
+  el.innerHTML = `
+    <div class="biz-left">
+      <div class="biz-name">${b.name} ${b.level>0?`<span class="small">Lv ${b.level}</span>`:''}</div>
+      <div class="biz-sub">${unlocked?`Produces ${shortFormat((b.baseIncome||Math.floor(b.baseCost/10)) * (b.level||0))} / sec`:`Unlocks at ${toCurrency(b.unlockAt)}`}</div>
+      <div style="margin-top:8px;display:flex;gap:8px">
+        <div class="chip">Base: ${shortFormat(b.baseIncome||Math.floor(b.baseCost/10))}/lvl</div>
+        <div class="chip">Next: ${toCurrency(businessCost(b))}</div>
+      </div>
+    </div>
+    <div class="biz-actions">
+      <button class="big-btn buy" data-buy="${b.id}" style="padding:8px 12px;font-size:13px">Buy</button>
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <button class="big-btn smallBuy" data-buy10="${b.id}" style="padding:6px 8px;background:transparent;border:1px solid rgba(255,255,255,0.03);font-size:12px">Buy x10</button>
+        <button class="big-btn smallBuy" data-buy100="${b.id}" style="padding:6px 8px;background:transparent;border:1px solid rgba(255,255,255,0.03);font-size:12px">Buy x100</button>
+      </div>
+    </div>
+  `;
+  if(!unlocked) el.style.opacity = 0.6;
+  return el;
+}
+function renderBusinesses(){ businessListEl.innerHTML=''; for(const b of game.businesses){ const node=createBusinessElement(b); businessListEl.appendChild(node); node.querySelector('[data-buy]').addEventListener('click', ()=> buyBusiness(b.id)); node.querySelector('[data-buy10]').addEventListener('click', ()=> buyMultiple(b.id,10)); node.querySelector('[data-buy100]').addEventListener('click', ()=> buyMultiple(b.id,100)); } }
+function renderAchievements(){ achListEl.innerHTML=''; achHistoryEl.innerHTML=''; for(const a of ACHIEVEMENTS){ const unlocked=!!game.achievementsUnlocked[a.id]; const div=document.createElement('div'); div.className='ach '+(unlocked?'unlocked':'locked'); const badgeClass = unlocked ? 'badge unlocked' : 'badge locked'; div.innerHTML = `<div style="display:flex;align-items:center"><div class="${badgeClass}">${a.badge}</div><div><div style="font-weight:800">${a.title}</div><div class="small">${a.desc}</div></div></div><div class="small">${unlocked? '✓' : '🔒'}</div>`; achListEl.appendChild(div); } for(const h of (game.achievementsHistory||[]).slice(0,50)){ const d=document.createElement('div'); d.style.display='flex'; d.style.justifyContent='space-between'; d.style.fontSize='13px'; d.style.padding='6px 0'; d.innerHTML = `<div style="opacity:0.95">${h.title}</div><div style="opacity:0.6">${new Date(h.ts).toLocaleString()}</div>`; achHistoryEl.appendChild(d); } }
+function renderPrestigeInfo(){ document.getElementById('prestigePoints').innerText = game.prestigePoints || 0; document.getElementById('lastPrestigeGain').innerText = `+${game.lastPrestigeGain || 0}`; const current=game.prestigePoints||0; const next=current+1; const nextTarget=Math.pow(next,2)*15000; document.getElementById('nextPrestigeAt').innerText = toCurrency(nextTarget); }
+function renderStats(){ document.getElementById('money').innerText = toCurrency(game.money || 0); document.getElementById('totalEarned').innerText = toCurrency(game.totalEarned || 0); document.getElementById('clickValue').innerText = shortFormat(moneyPerClick()); document.getElementById('autos').innerText = game.autos || 0; document.getElementById('incomePerSec').innerText = shortFormat(incomePerSecond()); document.getElementById('clickMultPrice').innerText = shortFormat(Math.floor(120 * Math.pow(1.9, game.upgrades.clickLevel || 0))); document.getElementById('autoPrice').innerText = shortFormat(60 + (game.autos||0) * 30); document.getElementById('incomeNow').innerText = shortFormat(incomePerSecond()); const nextGoal = Math.pow((game.prestigePoints || 0) + calculatePrestigeGain(),2) * 15000 || 1; const prog = Math.min(1, ((game.totalEarned||0) + (game.money||0)) / nextGoal); document.getElementById('globalBarInner').style.width = (prog*100) + '%'; renderPrestigeInfo(); }
+function renderGraph(){ const dpr = window.devicePixelRatio || 1; const w = canvas.clientWidth; const h = canvas.clientHeight; canvas.width = Math.floor(w * dpr); canvas.height = Math.floor(h * dpr); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h); ctx.fillStyle = 'rgba(255,255,255,0.01)'; ctx.fillRect(0,0,w,h); const max = Math.max(1, ...incomeHistory); ctx.beginPath(); const pad = 8; for(let i=0;i<incomeHistory.length;i++){ const x = pad + ((w - pad*2) * (i / (incomeHistory.length - 1))); const val = incomeHistory[i]; const y = h - pad - ((h - pad*2) * (val / max)); if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); } ctx.lineWidth = 2.2; const grad = ctx.createLinearGradient(0,0,w,0); grad.addColorStop(0,'rgba(88,166,255,0.95)'); grad.addColorStop(1,'rgba(124,92,255,0.95)'); ctx.strokeStyle = grad; ctx.stroke(); ctx.lineTo(w-pad,h-pad); ctx.lineTo(pad,h-pad); ctx.closePath(); const g2 = ctx.createLinearGradient(0,0,0,h); g2.addColorStop(0,'rgba(88,166,255,0.09)'); g2.addColorStop(1,'rgba(124,92,255,0.02)'); ctx.fillStyle=g2; ctx.fill(); ctx.fillStyle='rgba(255,255,255,0.6)'; ctx.font='12px sans-serif'; ctx.fillText(shortFormat(Math.max(1,...incomeHistory)) + '/s', 10, 14); }
+function renderAll(){ renderBusinesses(); renderAchievements(); renderStats(); renderGraph(); }
+
+/* ---- floating / toast ---- */
+const floatingLayer = document.getElementById('floating');
+function showFloating(text, color='#fff'){
+  const el = document.createElement('div'); el.style.position='absolute';
+  el.style.left = (window.innerWidth/2 + (Math.random()-0.5)*200) + 'px'; el.style.top = (120 + Math.random()*140) + 'px';
+  el.style.pointerEvents='none'; el.style.color=color; el.style.fontWeight='800'; el.style.textShadow='0 8px 20px rgba(0,0,0,0.6)'; el.innerText=text;
+  floatingLayer.appendChild(el);
+  const dur = 900 + Math.random()*400; const start = now();
+  function frame(ts){ const t=(ts-start)/dur; if(t>=1){ el.remove(); return; } el.style.transform = `translateY(${-t*120}px) rotate(${(t-0.5)*6}deg)`; el.style.opacity = String(1 - t); requestAnimationFrame(frame); }
+  requestAnimationFrame(frame);
+}
+function showToast(msg,bg='#58a6ff'){ const d=document.createElement('div'); d.className='toast'; d.textContent=msg; d.style.background=bg; d.style.top=(20+Math.random()*80)+'px'; document.body.appendChild(d); setTimeout(()=>d.style.opacity='0',1600); setTimeout(()=>d.remove(),2200); }
+function animateLevelUp(bid){ const el=document.querySelector(`.biz[data-id="${bid}"]`); if(el){ el.classList.add('levelup'); setTimeout(()=>el.classList.remove('levelup'),700); } }
+
+/* ---- passive loop (startup lock + no passive until purchase) ---- */
+let passiveHandle = null;
+let graphSecondAccumulator = 0;
+let graphSecondTimer = 0;
+
+function startPassiveLoop(startupDelayMs = 500){
+  if(passiveHandle) clearInterval(passiveHandle);
+  lastTick = now();
+  startupLocked = true;
+  setTimeout(()=> { startupLocked = false; }, startupDelayMs);
+
+  passiveHandle = setInterval(()=>{
+    const nowTime = now();
+    const dt = Math.max(0, nowTime - lastTick);
+    lastTick = nowTime;
+
+    if(startupLocked){
+      // blocked
+    } else {
+      const income = incomePerSecond() * (dt/1000);
+      if(!clickLock && income > 0){
+        game.money = Math.round((game.money + income) * 100) / 100;
+        game.totalEarned = Math.round((game.totalEarned + income) * 100) / 100;
+        if(Math.random() < 0.05) showFloating('+' + toCurrency(income.toFixed(2)), '#60a5fa');
+      }
+      graphSecondAccumulator += (income || 0);
+      graphSecondTimer += dt;
+    }
+
+    if(graphSecondTimer >= 1000){
+      const point = graphSecondAccumulator / (graphSecondTimer/1000 || 1);
+      incomeHistory.push(point); if(incomeHistory.length > GRAPH_POINTS) incomeHistory.shift();
+      graphSecondAccumulator = 0; graphSecondTimer = 0; renderGraph();
+    }
+    renderStats(); checkAchievements();
+  }, TICK_MS);
+}
+
+/* ---- click handler: triple-check lock ---- */
+document.getElementById('workBtn').addEventListener('click', ()=> {
+  const gain = moneyPerClick();
+  const before = Number(game.money) || 0;
+
+  clickLock = true;
+
+  const applied = Math.round((before + gain) * 100) / 100;
+  game.money = applied;
+  game.totalEarned = Math.round(((Number(game.totalEarned) || 0) + gain) * 100) / 100;
+
+  const after = Number(game.money) || 0;
+  const delta = Math.round((after - before) * 100) / 100;
+  const expected = Math.round(gain * 100) / 100;
+  if(Math.abs(delta - expected) > 0.0001){
+    game.money = Math.round((before + expected) * 100) / 100;
+    game.totalEarned = Math.round(((Number(game.totalEarned) || 0) - (delta - expected)) * 100) / 100;
+    console.warn('Click correction applied', { before, after, delta, expected });
+    showToast('Click corrected (race prevented)',' #ffb86b');
+  }
+
+  const workBtn = document.getElementById('workBtn'); workBtn.classList.add('pulse');
+  setTimeout(()=> workBtn.classList.remove('pulse'), 280);
+  showFloating('+' + toCurrency(gain), '#fff');
+
+  setTimeout(()=> { clickLock = false; }, 60);
+
+  checkAchievements(); renderAll();
+});
+
+/* ---- button wiring ---- */
+document.getElementById('buyClickMult').addEventListener('click', buyClickMultiplier);
+document.getElementById('buyAuto').addEventListener('click', buyAuto);
+document.getElementById('btnPrestige').addEventListener('click', doPrestige);
+
+/* keyboard */
+window.addEventListener('keydown', (e)=>{ if(e.key===' '){ e.preventDefault(); document.getElementById('workBtn').click(); } });
+
+/* ---- final ending UI ---- */
+const overlay = document.getElementById('overlay');
+const newspaper = document.getElementById('newspaper');
+const newspaperText = document.getElementById('newspaperText');
+
+function promptFinalEnding(){
+  if(game.finalEndingSeen) return;
+  const proceed = confirm('You bought Fazbear Entertainment. Do you want to watch the final ending?');
+  if(!proceed) return;
+  playFinalEnding();
+}
+function playFinalEnding(){
+  game.finalEndingSeen = true;
+  newspaperText.innerHTML = `<strong>Major Company under investigation due to connections with serial killer William Afton who is co-owner of "Fazbear Entertainment".</strong>
+    <p>Authorities are investigating ties between senior management and a decades-long string of unresolved violent incidents. Investigations are ongoing.</p>`;
+  overlay.classList.add('show');
+  overlay.addEventListener('click', (e)=>{
+    if(e.target === overlay) overlay.classList.remove('show');
+  }, { once: true });
+}
+
+/* ---- boot (no autoload) ---- */
+(function init(){
+  // intentionally DO NOT auto-load any saved file to avoid corrupted loads
+  // start fresh; user must Import a .mysave file to load previous progress
+  game = JSON.parse(JSON.stringify(DEFAULT_GAME));
+  lastTick = now();
+  incomeHistory = new Array(GRAPH_POINTS).fill(0);
+  renderAll();
+  startPassiveLoop(500);
+  // expose debug (harmless)
+  window._tycoon = { game };
+})();
+
+</script>
+</body>
+</html>
